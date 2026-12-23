@@ -2,7 +2,13 @@
     "name": "neapoli/gephyra",
     "type": "drupal-module",
     "description": "Gephýra, dal greco ponte, collega il sito della scuola ai gestionali e registri elettronici (Argo, Axios…) tramite le loro API",
-    "keywords": ["Drupal", "module", "Gephýra", "Argo", "Axios"],
+    "keywords": [
+        "Drupal",
+        "module",
+        "Gephýra",
+        "Argo",
+        "Axios"
+    ],
     "homepage": "https://github.com/neapoli/gephyra",
     "license": "AGPL-3.0-only",
     "authors": [
@@ -20,5 +26,8 @@
         "drupal/core": "^10 || ^11 || ^12"
     },
     "minimum-stability": "dev",
-    "prefer-stable": true
+    "prefer-stable": true,
+    "suggest": {
+        "smalot/pdfparser": "Gephýra - Nuvola: legge CUP, codice e importo dai PDF dei finanziamenti (^2.12)"
+    }
 }

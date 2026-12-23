@@ -38,3 +38,90 @@ function gephyra_nuvola_update_10002() {
   }
   return t('Le notizie importate da Nuvola si spubblicano alla data di archiviazione (con Scheduler).');
 }
+
+/**
+ * Impostazioni dell'importazione dei finanziamenti (spenta).
+ */
+function gephyra_nuvola_update_10003() {
+  $config = \Drupal::configFactory()->getEditable('gephyra_nuvola.settings');
+  $predefinite = [
+    'finanziamenti_attivi' => FALSE,
+    'finanziamenti_bacheche' => [],
+    'finanziamenti_per_giro' => 20,
+    'finanziamenti_stato' => 'In corso',
+    'finanziamenti_tipologia' => 'Altro',
+    'finanziamenti_argomento' => 'PON - Programma Operativo Nazionale',
+    'finanziamenti_persona' => 0,
+    'finanziamenti_testo' => 'Documentazione del progetto pubblicata sulla bacheca della scuola.',
+    'finanziamenti_autore' => 1,
+  ];
+  foreach ($predefinite as $chiave => $valore) {
+    if ($config->get($chiave) === NULL) {
+      $config->set($chiave, $valore);
+    }
+  }
+  $config->save();
+  return t('Aggiunte le impostazioni dei finanziamenti da Nuvola (importazione spenta).');
+}
+
+/**
+ * Documenti dei finanziamenti: tipologia di ripiego e ufficio responsabile.
+ */
+function gephyra_nuvola_update_10004() {
+  $config = \Drupal::configFactory()->getEditable('gephyra_nuvola.settings');
+  foreach (['finanziamenti_tipologia_documento' => 'Documento programmatico', 'finanziamenti_struttura' => 0] as $chiave => $valore) {
+    if ($config->get($chiave) === NULL) {
+      $config->set($chiave, $valore);
+    }
+  }
+  $config->save();
+  return t("I documenti dei finanziamenti da Nuvola diventano Documenti: indicare nelle impostazioni l'ufficio responsabile.");
+}
+
+/**
+ * Impostazioni dell'importazione della bacheca sindacale (spenta).
+ */
+function gephyra_nuvola_update_10005() {
+  $config = \Drupal::configFactory()->getEditable('gephyra_nuvola.settings');
+  $predefinite = [
+    'sindacale_attiva' => FALSE,
+    'sindacale_bacheca' => 0,
+    'sindacale_dal' => '2026-09-01',
+    'sindacale_argomento' => 'Bacheca sindacale',
+    'sindacale_tipologia' => 'Le notizie',
+    'sindacale_anni' => 5,
+    'sindacale_testo' => 'Comunicazione pubblicata sulla bacheca sindacale della scuola: il testo è negli allegati.',
+    'sindacale_autore' => 1,
+  ];
+  foreach ($predefinite as $chiave => $valore) {
+    if ($config->get($chiave) === NULL) {
+      $config->set($chiave, $valore);
+    }
+  }
+  $config->save();
+  return t('Aggiunte le impostazioni della bacheca sindacale da Nuvola (importazione spenta).');
+}
+
+/**
+ * Codice della scuola e bacheca delle circolari al posto dell'indirizzo del feed.
+ *
+ * Nuvola è sempre allo stesso indirizzo: di scuola in scuola cambiano solo il
+ * codice meccanografico e il numero della bacheca, che si ricavano dal feed
+ * già inserito.
+ */
+function gephyra_nuvola_update_10006() {
+  $config = \Drupal::configFactory()->getEditable('gephyra_nuvola.settings');
+  $feed = (string) $config->get('feed_circolari');
+  $parti = \Drupal\gephyra_nuvola\FeedCircolari::parti($feed);
+  if ($config->get('codice') === NULL) {
+    $config->set('codice', $parti['codice'] ?? '');
+  }
+  if ($config->get('bacheca_circolari') === NULL) {
+    $config->set('bacheca_circolari', $parti['bacheca'] ?? 0);
+  }
+  $config->clear('feed_circolari')->save();
+  if ($parti) {
+    return t('Dal feed ricavati il codice della scuola @codice e la bacheca delle circolari @bacheca.', ['@codice' => $parti['codice'], '@bacheca' => $parti['bacheca']]);
+  }
+  return $feed === '' ? t('Feed di Nuvola non impostato: codice e bacheca vanno inseriti nelle impostazioni.') : t("L'indirizzo del feed «@feed» non era valido: codice e bacheca vanno inseriti nelle impostazioni.", ['@feed' => $feed]);
+}

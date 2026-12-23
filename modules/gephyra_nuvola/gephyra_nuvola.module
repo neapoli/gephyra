@@ -8,35 +8,63 @@
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\gephyra\Exception\GephyraException;
 use Drupal\gephyra_nuvola\FeedCircolari;
+use Drupal\gephyra_nuvola\DatiPdf;
 use Drupal\gephyra_nuvola\ImportaCircolari;
+use Drupal\gephyra_nuvola\ImportaFinanziamenti;
+use Drupal\node\Entity\Node;
 use Drupal\user\Entity\User;
 
 /**
  * Implements hook_cron().
  *
- * Importa circolari e notizie nuove, secondo quello che è attivo.
+ * Importa circolari, notizie, finanziamenti e bacheca sindacale, secondo
+ * quello che è attivo.
  */
 function gephyra_nuvola_cron() {
   $config = \Drupal::config('gephyra_nuvola.settings');
-  if (!($config->get('importazione_attiva') || $config->get('notizie_attive')) || !$config->get('feed_circolari')) {
+  if (!\Drupal::service('gephyra_nuvola.feed_circolari')->codice()) {
     return;
   }
-  try {
-    \Drupal::service('gephyra_nuvola.importa_circolari')->importa();
+  if ($config->get('importazione_attiva') || $config->get('notizie_attive')) {
+    try {
+      \Drupal::service('gephyra_nuvola.importa_circolari')->importa();
+    }
+    catch (GephyraException $e) {
+      \Drupal::logger('gephyra_nuvola')->error('Importazione da Nuvola non riuscita: @errore', ['@errore' => $e->getMessage()]);
+    }
   }
-  catch (GephyraException $e) {
-    \Drupal::logger('gephyra_nuvola')->error('Importazione da Nuvola non riuscita: @errore', ['@errore' => $e->getMessage()]);
+  if ($config->get('finanziamenti_attivi')) {
+    // Pochi documenti per giro: la prima lettura di una bacheca può contarne
+    // un centinaio, ciascuno con i suoi file, e il cron ha tempi stretti.
+    try {
+      \Drupal::service('gephyra_nuvola.importa_finanziamenti')->importaFinanziamenti(FALSE, max(1, (int) $config->get('finanziamenti_per_giro')));
+    }
+    catch (GephyraException $e) {
+      \Drupal::logger('gephyra_nuvola')->error('Importazione dei finanziamenti da Nuvola non riuscita: @errore', ['@errore' => $e->getMessage()]);
+    }
+  }
+  if ($config->get('sindacale_attiva')) {
+    try {
+      \Drupal::service('gephyra_nuvola.importa_sindacale')->importaSindacale();
+    }
+    catch (GephyraException $e) {
+      \Drupal::logger('gephyra_nuvola')->error('Importazione della bacheca sindacale da Nuvola non riuscita: @errore', ['@errore' => $e->getMessage()]);
+    }
   }
 }
 
 /**
  * Implements hook_form_FORM_ID_alter() for gephyra_settings_form.
  *
- * Aggiunge alla pagina di Gephýra l'indirizzo del feed, le voci del titolario
- * delle circolari e le impostazioni dell'importazione di circolari e notizie.
+ * Aggiunge alla pagina di Gephýra la scuola su Nuvola (codice meccanografico
+ * e bacheca delle circolari, da cui si costruisce il feed) e una sezione
+ * richiudibile per ogni importazione, aperta se l'importazione è attiva.
  */
 function gephyra_nuvola_form_gephyra_settings_form_alter(array &$form, FormStateInterface $form_state) {
   $config = \Drupal::config('gephyra_nuvola.settings');
+  // Negli esempi delle spiegazioni, il codice della scuola.
+  $codice = \Drupal::service('gephyra_nuvola.feed_circolari')->codice() ?: 'CODICE';
+  $feed = \Drupal::service('gephyra_nuvola.feed_circolari')->indirizzo();
 
   $form['nuvola'] = [
     '#type' => 'details',
@@ -44,12 +72,21 @@ function gephyra_nuvola_form_gephyra_settings_form_alter(array &$form, FormState
     '#open' => TRUE,
     '#weight' => 5,
   ];
-  $form['nuvola']['feed_circolari'] = [
-    '#type' => 'url',
-    '#title' => t('Feed RSS delle circolari pubbliche'),
-    '#description' => t('Indirizzo del feed della bacheca delle circolari su Nuvola, ad esempio <code>https://nuvola.madisoft.it/feed/LCIS01200Q/rss/2</code>: contiene il codice meccanografico della scuola e il numero della bacheca, che cambia da scuola a scuola. Si trova nella pagina pubblica della bacheca. Il feed è pubblico e non richiede credenziali. Salvare prima di provare il collegamento.'),
-    '#default_value' => $config->get('feed_circolari') ?: '',
-    '#maxlength' => 255,
+  $form['nuvola']['codice'] = [
+    '#type' => 'textfield',
+    '#title' => t('Codice meccanografico della scuola'),
+    '#description' => t('Quello dell\'istituto, ad esempio <em>LCIS01200Q</em>: è il codice che compare negli indirizzi della bacheca di Nuvola. Nuvola ha lo stesso indirizzo per tutte le scuole, cambia solo questo codice.'),
+    '#default_value' => $config->get('codice') ?: '',
+    '#size' => 12,
+    '#maxlength' => 10,
+  ];
+  $form['nuvola']['bacheca_circolari'] = [
+    '#type' => 'number',
+    '#title' => t('Numero della bacheca delle circolari'),
+    '#description' => t('Si legge nell\'indirizzo della bacheca: in <code>…/bacheca/@codice/2/IN_PUBBLICAZIONE/0/show</code> è 2. Dalla stessa bacheca si importano circolari e notizie.', ['@codice' => $codice])
+      . ' ' . ($feed ? t('Feed delle circolari: <a href=":feed">@feed</a>.', [':feed' => $feed, '@feed' => $feed]) : t('Il feed si costruisce da codice e bacheca: salvare prima di provare il collegamento.')),
+    '#default_value' => (int) $config->get('bacheca_circolari') ?: '',
+    '#min' => 1,
   ];
   $form['nuvola']['titolari'] = [
     '#type' => 'textarea',
@@ -60,8 +97,9 @@ function gephyra_nuvola_form_gephyra_settings_form_alter(array &$form, FormState
   ];
 
   $form['nuvola']['importazione'] = [
-    '#type' => 'fieldset',
-    '#title' => t('Importazione delle circolari'),
+    '#type' => 'details',
+    '#title' => t('Circolari'),
+    '#open' => (bool) $config->get('importazione_attiva'),
   ];
   $form['nuvola']['importazione']['importazione_attiva'] = [
     '#type' => 'checkbox',
@@ -97,8 +135,9 @@ function gephyra_nuvola_form_gephyra_settings_form_alter(array &$form, FormState
   ];
 
   $form['nuvola']['notizie'] = [
-    '#type' => 'fieldset',
-    '#title' => t('Importazione delle notizie'),
+    '#type' => 'details',
+    '#title' => t('Notizie'),
+    '#open' => (bool) $config->get('notizie_attive'),
   ];
   $form['nuvola']['notizie']['notizie_attive'] = [
     '#type' => 'checkbox',
@@ -153,18 +192,154 @@ function gephyra_nuvola_form_gephyra_settings_form_alter(array &$form, FormState
     '#default_value' => User::load((int) ($config->get('notizie_autore') ?: 1)),
   ];
 
+  $form['nuvola']['finanziamenti'] = [
+    '#type' => 'details',
+    '#title' => t('Finanziamenti'),
+    '#open' => (bool) $config->get('finanziamenti_attivi'),
+  ];
+  $form['nuvola']['finanziamenti']['finanziamenti_attivi'] = [
+    '#type' => 'checkbox',
+    '#title' => t('Importa col cron i finanziamenti dalle loro bacheche'),
+    '#description' => t('Su Nuvola ogni progetto finanziato (PNRR, PON, POC…) ha di solito una sua bacheca. Per ogni bacheca indicata qui sotto si crea un Finanziamento <strong>in bozza</strong>: titolo dalla bacheca, CUP, codice e importo letti dai PDF, data di inizio dal primo documento. CUP e importo vanno controllati prima di pubblicare. Ogni documento di Nuvola diventa un Documento <strong>pubblicato</strong>, con i suoi file e il Finanziamento fra i «Finanziamenti correlati»; la tipologia si sceglie dalle parole dell\'oggetto (bilancio, graduatoria, verbale, convocazione, delibera, avviso/determina, incarico/contratto). I documenti che compaiono poi si aggiungono da soli; se sul sito c\'è già un Finanziamento con lo stesso CUP, i Documenti si collegano a quello. Da terminale: <code>drush gephyra-nuvola:finanziamenti --prova</code> mostra i dati trovati senza salvare nulla.'),
+    '#default_value' => (bool) $config->get('finanziamenti_attivi'),
+  ];
+  if (!DatiPdf::disponibile()) {
+    $form['nuvola']['finanziamenti']['libreria'] = [
+      '#markup' => '<p><strong>' . t('La libreria smalot/pdfparser non è installata: CUP, codice e importo non si leggono dai PDF e vanno compilati a mano. Si installa con <code>composer require smalot/pdfparser</code>.') . '</strong></p>',
+    ];
+  }
+  $form['nuvola']['finanziamenti']['finanziamenti_bacheche'] = [
+    '#type' => 'textarea',
+    '#title' => t('Bacheche dei finanziamenti'),
+    '#description' => t('I numeri delle bacheche, separati da virgole o a capo; per un intervallo <em>15-22</em>. Il numero si legge nell\'indirizzo della bacheca: in <code>…/bacheca/@codice/7/IN_PUBBLICAZIONE/0/show</code> è 7.', ['@codice' => $codice]),
+    '#default_value' => ImportaFinanziamenti::testoBacheche((array) $config->get('finanziamenti_bacheche')),
+    '#rows' => 2,
+  ];
+  $form['nuvola']['finanziamenti']['finanziamenti_per_giro'] = [
+    '#type' => 'number',
+    '#title' => t('Documenti al massimo per ogni cron'),
+    '#description' => t('La prima lettura di una bacheca può contare un centinaio di documenti: si importano un po\' per volta. Da terminale <code>drush gephyra-nuvola:finanziamenti</code> li fa tutti insieme.'),
+    '#default_value' => (int) ($config->get('finanziamenti_per_giro') ?: 20),
+    '#min' => 1,
+    '#max' => 500,
+  ];
+  $form['nuvola']['finanziamenti']['finanziamenti_persona'] = [
+    '#type' => 'entity_autocomplete',
+    '#title' => t('Persona responsabile'),
+    '#description' => t('Di solito il dirigente scolastico: nei documenti è indicato solo per ruolo.'),
+    '#target_type' => 'node',
+    '#selection_settings' => ['target_bundles' => ['persona']],
+    '#default_value' => $config->get('finanziamenti_persona') ? Node::load((int) $config->get('finanziamenti_persona')) : NULL,
+  ];
+  foreach ([
+    'finanziamenti_stato' => [t('Stato del progetto'), 'stato_progetti', ''],
+    'finanziamenti_tipologia' => [t('Tipologia di finanziamento, se non si ricava dal titolo'), 'tipologia_finanziamenti', t('Dal titolo della bacheca e dal codice del progetto si riconoscono PNRR, PN 2021-2027, PON 2014/2020, Erasmus+ e POR.')],
+    'finanziamenti_argomento' => [t('Argomento'), 'argomenti', t('Vale per il Finanziamento e per i suoi Documenti.')],
+    'finanziamenti_tipologia_documento' => [t('Tipologia dei Documenti, se non si ricava dall\'oggetto'), 'tipologia_documenti', t('Per progetti, accordi di concessione, disseminazioni, dichiarazioni…')],
+  ] as $chiave => [$titolo, $vocabolario, $altro]) {
+    $form['nuvola']['finanziamenti'][$chiave] = [
+      '#type' => 'textfield',
+      '#title' => $titolo,
+      '#description' => t('Nome del termine del vocabolario «@vocabolario», scritto come sul sito.', ['@vocabolario' => $vocabolario]) . ($altro ? ' ' . $altro : ''),
+      '#default_value' => $config->get($chiave) ?: '',
+      '#size' => 40,
+    ];
+  }
+  $form['nuvola']['finanziamenti']['finanziamenti_struttura'] = [
+    '#type' => 'entity_autocomplete',
+    '#title' => t('Struttura responsabile'),
+    '#description' => t('Va nel Finanziamento e nei suoi Documenti (dove è obbligatoria): di solito la segreteria o il DSGA.'),
+    '#target_type' => 'node',
+    '#selection_settings' => ['target_bundles' => ['struttura_organizzativa']],
+    '#default_value' => $config->get('finanziamenti_struttura') ? Node::load((int) $config->get('finanziamenti_struttura')) : NULL,
+  ];
+  $form['nuvola']['finanziamenti']['finanziamenti_testo'] = [
+    '#type' => 'textarea',
+    '#title' => t('Descrizione e scopo'),
+    '#description' => t('Il campo è obbligatorio e Nuvola non lo fornisce: si mette questo testo, da completare nel Finanziamento.'),
+    '#default_value' => $config->get('finanziamenti_testo') ?: '',
+    '#rows' => 2,
+  ];
+  $form['nuvola']['finanziamenti']['finanziamenti_autore'] = [
+    '#type' => 'entity_autocomplete',
+    '#title' => t('Autore'),
+    '#description' => t('Utente a cui risultano i finanziamenti creati.'),
+    '#target_type' => 'user',
+    '#default_value' => User::load((int) ($config->get('finanziamenti_autore') ?: 1)),
+  ];
+
+  $form['nuvola']['sindacale'] = [
+    '#type' => 'details',
+    '#title' => t('Bacheca sindacale'),
+    '#open' => (bool) $config->get('sindacale_attiva'),
+  ];
+  $form['nuvola']['sindacale']['sindacale_attiva'] = [
+    '#type' => 'checkbox',
+    '#title' => t('Importa col cron la bacheca sindacale'),
+    '#description' => t('Ogni documento della bacheca sindacale di Nuvola, di qualsiasi sottosezione (comunicazioni, scioperi, assemblee, elezioni RSU), diventa una Notizia <strong>pubblicata ma non promossa</strong> in prima pagina, con l\'argomento qui sotto e i file in un paragrafo «Allegati». Dal titolo si tolgono «POSTA CERTIFICATA:», «ANOMALIA MESSAGGIO:» e simili. Da terminale: <code>drush gephyra-nuvola:sindacale --prova</code> mostra cosa verrebbe importato.'),
+    '#default_value' => (bool) $config->get('sindacale_attiva'),
+  ];
+  $form['nuvola']['sindacale']['sindacale_bacheca'] = [
+    '#type' => 'number',
+    '#title' => t('Numero della bacheca sindacale'),
+    '#description' => t('Si legge nell\'indirizzo della bacheca: in <code>…/bacheca/@codice/5/IN_PUBBLICAZIONE/0/show</code> è 5.', ['@codice' => $codice]),
+    '#default_value' => (int) $config->get('sindacale_bacheca') ?: '',
+    '#min' => 1,
+  ];
+  $form['nuvola']['sindacale']['sindacale_dal'] = [
+    '#type' => 'date',
+    '#title' => t('Importa i documenti dal'),
+    '#description' => t('Data del numero di registro: i documenti più vecchi si saltano.'),
+    '#default_value' => $config->get('sindacale_dal') ?: '',
+  ];
+  $form['nuvola']['sindacale']['sindacale_anni'] = [
+    '#type' => 'number',
+    '#title' => t('Spubblica dopo (anni)'),
+    '#description' => t('Con Scheduler, a contare dalla data del documento; 0 per non spubblicarle mai. Per la bacheca sindacale la legge non fissa una durata: è una scelta della scuola.'),
+    '#default_value' => (int) $config->get('sindacale_anni'),
+    '#min' => 0,
+    '#max' => 50,
+  ];
+  foreach ([
+    'sindacale_argomento' => [t('Argomento'), 'argomenti', t('Lo stesso per tutte le sottosezioni: la pagina della bacheca sindacale del sito raccoglie i contenuti con questo argomento.')],
+    'sindacale_tipologia' => [t('Tipologia della notizia'), 'tipologia_notizie', ''],
+  ] as $chiave => [$titolo, $vocabolario, $altro]) {
+    $form['nuvola']['sindacale'][$chiave] = [
+      '#type' => 'textfield',
+      '#title' => $titolo,
+      '#description' => t('Nome del termine del vocabolario «@vocabolario», scritto come sul sito.', ['@vocabolario' => $vocabolario]) . ($altro ? ' ' . $altro : ''),
+      '#default_value' => $config->get($chiave) ?: '',
+      '#size' => 40,
+    ];
+  }
+  $form['nuvola']['sindacale']['sindacale_testo'] = [
+    '#type' => 'textarea',
+    '#title' => t('Testo della notizia'),
+    '#description' => t('Il corpo della notizia è obbligatorio e Nuvola non lo fornisce: il testo vero è negli allegati.'),
+    '#default_value' => $config->get('sindacale_testo') ?: '',
+    '#rows' => 2,
+  ];
+  $form['nuvola']['sindacale']['sindacale_autore'] = [
+    '#type' => 'entity_autocomplete',
+    '#title' => t('Autore'),
+    '#description' => t('Utente a cui risultano le notizie sindacali.'),
+    '#target_type' => 'user',
+    '#default_value' => User::load((int) ($config->get('sindacale_autore') ?: 1)),
+  ];
+
   $form['#validate'][] = 'gephyra_nuvola_settings_form_validate';
   $form['#submit'][] = 'gephyra_nuvola_settings_form_submit';
 }
 
 /**
- * Controlla l'indirizzo del feed e i dati delle importazioni attive.
+ * Controlla il codice della scuola e i dati delle importazioni attive.
  */
 function gephyra_nuvola_settings_form_validate(array &$form, FormStateInterface $form_state) {
-  $indirizzo = trim((string) $form_state->getValue('feed_circolari'));
-  if ($indirizzo !== '' && FeedCircolari::parti($indirizzo) === NULL) {
-    $form_state->setErrorByName('feed_circolari', t("L'indirizzo deve essere del tipo https://nuvola.madisoft.it/feed/CODICE/rss/NUMERO."));
+  $codice = strtoupper(trim((string) $form_state->getValue('codice')));
+  if ($codice !== '' && !preg_match(FeedCircolari::CODICE, $codice)) {
+    $form_state->setErrorByName('codice', t('Il codice meccanografico è di dieci lettere e cifre, ad esempio LCIS01200Q.'));
   }
+  $bacheca = (int) $form_state->getValue('bacheca_circolari');
 
   // Con un'importazione attiva servono tutti i suoi dati, e i termini devono
   // esistere: altrimenti il cron fallirebbe a ogni giro.
@@ -176,8 +351,11 @@ function gephyra_nuvola_settings_form_validate(array &$form, FormStateInterface 
     if (!$form_state->getValue($attiva)) {
       continue;
     }
-    if ($indirizzo === '') {
-      $form_state->setErrorByName('feed_circolari', t("Per importare @tipo serve l'indirizzo del feed.", ['@tipo' => $nome_tipo]));
+    if ($codice === '') {
+      $form_state->setErrorByName('codice', t('Per importare @tipo serve il codice della scuola.', ['@tipo' => $nome_tipo]));
+    }
+    if ($bacheca <= 0) {
+      $form_state->setErrorByName('bacheca_circolari', t('Per importare @tipo serve il numero della bacheca delle circolari.', ['@tipo' => $nome_tipo]));
     }
     if (!$form_state->getValue($dal)) {
       $form_state->setErrorByName($dal, t('Indicare la data da cui importare @tipo.', ['@tipo' => $nome_tipo]));
@@ -195,6 +373,55 @@ function gephyra_nuvola_settings_form_validate(array &$form, FormStateInterface 
   if ($form_state->getValue('notizie_attive') && trim((string) $form_state->getValue('notizie_testo')) === '') {
     $form_state->setErrorByName('notizie_testo', t('Il testo della notizia è obbligatorio.'));
   }
+
+  $bacheche = ImportaFinanziamenti::numeriBacheche((string) $form_state->getValue('finanziamenti_bacheche'));
+  if ($bacheche === NULL) {
+    $form_state->setErrorByName('finanziamenti_bacheche', t('Scrivere numeri di bacheca, separati da virgole o a capo, o intervalli come 15-22.'));
+  }
+  if ($form_state->getValue('finanziamenti_attivi')) {
+    if ($codice === '') {
+      $form_state->setErrorByName('codice', t('Per importare i finanziamenti serve il codice della scuola.'));
+    }
+    if (!$bacheche) {
+      $form_state->setErrorByName('finanziamenti_bacheche', t('Indicare le bacheche dei finanziamenti.'));
+    }
+    foreach (ImportaFinanziamenti::TERMINI_FINANZIAMENTO as [$vocabolario, $impostazione]) {
+      $nome = (string) $form_state->getValue($impostazione);
+      if ($importa->termine($vocabolario, $nome) === NULL) {
+        $form_state->setErrorByName($impostazione, t('Nel vocabolario «@vocabolario» non c\'è il termine «@nome».', ['@vocabolario' => $vocabolario, '@nome' => $nome]));
+      }
+    }
+    if (!$form_state->getValue('finanziamenti_persona')) {
+      $form_state->setErrorByName('finanziamenti_persona', t('Indicare la persona responsabile dei finanziamenti.'));
+    }
+    if (!$form_state->getValue('finanziamenti_struttura')) {
+      $form_state->setErrorByName('finanziamenti_struttura', t('Indicare la struttura responsabile.'));
+    }
+    if (trim((string) $form_state->getValue('finanziamenti_testo')) === '') {
+      $form_state->setErrorByName('finanziamenti_testo', t('La descrizione dei finanziamenti è obbligatoria.'));
+    }
+  }
+
+  if ($form_state->getValue('sindacale_attiva')) {
+    if ($codice === '') {
+      $form_state->setErrorByName('codice', t('Per importare la bacheca sindacale serve il codice della scuola.'));
+    }
+    if ((int) $form_state->getValue('sindacale_bacheca') <= 0) {
+      $form_state->setErrorByName('sindacale_bacheca', t('Indicare il numero della bacheca sindacale.'));
+    }
+    if (!$form_state->getValue('sindacale_dal')) {
+      $form_state->setErrorByName('sindacale_dal', t('Indicare la data da cui importare la bacheca sindacale.'));
+    }
+    foreach (['sindacale_argomento' => 'argomenti', 'sindacale_tipologia' => 'tipologia_notizie'] as $impostazione => $vocabolario) {
+      $nome = (string) $form_state->getValue($impostazione);
+      if ($importa->termine($vocabolario, $nome) === NULL) {
+        $form_state->setErrorByName($impostazione, t('Nel vocabolario «@vocabolario» non c\'è il termine «@nome».', ['@vocabolario' => $vocabolario, '@nome' => $nome]));
+      }
+    }
+    if (trim((string) $form_state->getValue('sindacale_testo')) === '') {
+      $form_state->setErrorByName('sindacale_testo', t('Il testo delle notizie sindacali è obbligatorio.'));
+    }
+  }
 }
 
 /**
@@ -203,7 +430,8 @@ function gephyra_nuvola_settings_form_validate(array &$form, FormStateInterface 
 function gephyra_nuvola_settings_form_submit(array &$form, FormStateInterface $form_state) {
   $righe = fn($chiave) => array_values(array_unique(array_filter(array_map('trim', preg_split('/\R/', (string) $form_state->getValue($chiave))))));
   \Drupal::configFactory()->getEditable('gephyra_nuvola.settings')
-    ->set('feed_circolari', trim((string) $form_state->getValue('feed_circolari')))
+    ->set('codice', strtoupper(trim((string) $form_state->getValue('codice'))))
+    ->set('bacheca_circolari', max(0, (int) $form_state->getValue('bacheca_circolari')))
     ->set('titolari', $righe('titolari'))
     ->set('importazione_attiva', (bool) $form_state->getValue('importazione_attiva'))
     ->set('importa_dal', (string) $form_state->getValue('importa_dal'))
@@ -219,5 +447,24 @@ function gephyra_nuvola_settings_form_submit(array &$form, FormStateInterface $f
     ->set('notizie_argomento', trim((string) $form_state->getValue('notizie_argomento')))
     ->set('notizie_testo', trim((string) $form_state->getValue('notizie_testo')))
     ->set('notizie_autore', (int) $form_state->getValue('notizie_autore') ?: 1)
+    ->set('finanziamenti_attivi', (bool) $form_state->getValue('finanziamenti_attivi'))
+    ->set('finanziamenti_bacheche', ImportaFinanziamenti::numeriBacheche((string) $form_state->getValue('finanziamenti_bacheche')) ?? [])
+    ->set('finanziamenti_per_giro', max(1, (int) $form_state->getValue('finanziamenti_per_giro')))
+    ->set('finanziamenti_persona', (int) $form_state->getValue('finanziamenti_persona'))
+    ->set('finanziamenti_stato', trim((string) $form_state->getValue('finanziamenti_stato')))
+    ->set('finanziamenti_tipologia', trim((string) $form_state->getValue('finanziamenti_tipologia')))
+    ->set('finanziamenti_argomento', trim((string) $form_state->getValue('finanziamenti_argomento')))
+    ->set('finanziamenti_tipologia_documento', trim((string) $form_state->getValue('finanziamenti_tipologia_documento')))
+    ->set('finanziamenti_struttura', (int) $form_state->getValue('finanziamenti_struttura'))
+    ->set('finanziamenti_testo', trim((string) $form_state->getValue('finanziamenti_testo')))
+    ->set('finanziamenti_autore', (int) $form_state->getValue('finanziamenti_autore') ?: 1)
+    ->set('sindacale_attiva', (bool) $form_state->getValue('sindacale_attiva'))
+    ->set('sindacale_bacheca', max(0, (int) $form_state->getValue('sindacale_bacheca')))
+    ->set('sindacale_dal', (string) $form_state->getValue('sindacale_dal'))
+    ->set('sindacale_anni', max(0, (int) $form_state->getValue('sindacale_anni')))
+    ->set('sindacale_argomento', trim((string) $form_state->getValue('sindacale_argomento')))
+    ->set('sindacale_tipologia', trim((string) $form_state->getValue('sindacale_tipologia')))
+    ->set('sindacale_testo', trim((string) $form_state->getValue('sindacale_testo')))
+    ->set('sindacale_autore', (int) $form_state->getValue('sindacale_autore') ?: 1)
     ->save();
 }

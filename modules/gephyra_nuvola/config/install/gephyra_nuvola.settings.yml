@@ -1,4 +1,5 @@
-feed_circolari: ''
+codice: ''
+bacheca_circolari: 0
 titolari:
   - UNICO
 importazione_attiva: false
@@ -15,3 +16,22 @@ notizie_tipologia: 'Le notizie'
 notizie_argomento: 'Notizie'
 notizie_testo: 'In allegato il documento pubblicato sulla bacheca della scuola.'
 notizie_autore: 1
+finanziamenti_attivi: false
+finanziamenti_bacheche: []
+finanziamenti_per_giro: 20
+finanziamenti_stato: 'In corso'
+finanziamenti_tipologia: 'Altro'
+finanziamenti_argomento: 'PON - Programma Operativo Nazionale'
+finanziamenti_persona: 0
+finanziamenti_testo: 'Documentazione del progetto pubblicata sulla bacheca della scuola.'
+finanziamenti_autore: 1
+finanziamenti_tipologia_documento: 'Documento programmatico'
+finanziamenti_struttura: 0
+sindacale_attiva: false
+sindacale_bacheca: 0
+sindacale_dal: '2026-09-01'
+sindacale_argomento: 'Bacheca sindacale'
+sindacale_tipologia: 'Le notizie'
+sindacale_anni: 5
+sindacale_testo: 'Comunicazione pubblicata sulla bacheca sindacale della scuola: il testo è negli allegati.'
+sindacale_autore: 1

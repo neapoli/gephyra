@@ -6,6 +6,8 @@ use Consolidation\OutputFormatters\StructuredData\RowsOfFields;
 use Drupal\gephyra\Exception\GephyraException;
 use Drupal\gephyra_nuvola\FeedCircolari;
 use Drupal\gephyra_nuvola\ImportaCircolari;
+use Drupal\gephyra_nuvola\ImportaFinanziamenti;
+use Drupal\gephyra_nuvola\ImportaSindacale;
 use Drush\Attributes as CLI;
 use Drush\Commands\DrushCommands;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -22,10 +24,16 @@ class GephyraNuvolaCommands extends DrushCommands {
    *   Il feed delle circolari.
    * @param \Drupal\gephyra_nuvola\ImportaCircolari $importaCircolari
    *   L'importazione delle circolari.
+   * @param \Drupal\gephyra_nuvola\ImportaFinanziamenti $importaFinanziamenti
+   *   L'importazione dei finanziamenti.
+   * @param \Drupal\gephyra_nuvola\ImportaSindacale $importaSindacale
+   *   L'importazione della bacheca sindacale.
    */
   public function __construct(
     protected FeedCircolari $feedCircolari,
     protected ImportaCircolari $importaCircolari,
+    protected ImportaFinanziamenti $importaFinanziamenti,
+    protected ImportaSindacale $importaSindacale,
   ) {
     parent::__construct();
   }
@@ -37,6 +45,8 @@ class GephyraNuvolaCommands extends DrushCommands {
     return new static(
       $container->get('gephyra_nuvola.feed_circolari'),
       $container->get('gephyra_nuvola.importa_circolari'),
+      $container->get('gephyra_nuvola.importa_finanziamenti'),
+      $container->get('gephyra_nuvola.importa_sindacale'),
     );
   }
 
@@ -128,6 +138,123 @@ class GephyraNuvolaCommands extends DrushCommands {
       $this->logger()->notice('Niente da importare: nessuna voce dalla data di partenza in poi, oppure importazioni spente nelle impostazioni.');
     }
     return new RowsOfFields($esiti);
+  }
+
+  /**
+   * Aggiunge a circolari e notizie già importate gli allegati mancanti.
+   *
+   * Rilegge la pagina di Nuvola di ogni contenuto creato dall'importazione e
+   * aggiunge i file che non ci sono, senza toccare il resto.
+   */
+  #[CLI\Command(name: 'gephyra-nuvola:completa-allegati', aliases: ['gephyra-nuvola-completa-allegati'])]
+  #[CLI\Option(name: 'prova', description: 'Mostra cosa verrebbe aggiunto, senza scaricare né salvare.')]
+  #[CLI\FieldLabels(labels: [
+    'guid' => 'Id',
+    'tipo' => 'Tipo',
+    'nid' => 'Nodo',
+    'titolo' => 'Titolo',
+    'sul_sito' => 'Sul sito',
+    'su_nuvola' => 'Su Nuvola',
+    'mancanti' => 'Mancanti',
+    'esito' => 'Esito',
+  ])]
+  #[CLI\DefaultTableFields(fields: ['guid', 'tipo', 'nid', 'titolo', 'sul_sito', 'su_nuvola', 'mancanti', 'esito'])]
+  #[CLI\Usage(name: 'drush gephyra-nuvola:completa-allegati --prova', description: 'Quali allegati mancano.')]
+  #[CLI\Usage(name: 'drush gephyra-nuvola:completa-allegati', description: 'Scarica e aggiunge gli allegati mancanti.')]
+  public function completaAllegati(array $options = ['prova' => FALSE, 'format' => 'table']): RowsOfFields|int {
+    try {
+      $righe = $this->importaCircolari->completaAllegati((bool) $options['prova']);
+    }
+    catch (GephyraException $e) {
+      $this->logger()->error($e->getMessage());
+      return self::EXIT_FAILURE;
+    }
+    if (!$righe) {
+      $this->logger()->notice('Nessun contenuto importato da Nuvola su questo sito.');
+    }
+    return new RowsOfFields($righe);
+  }
+
+  /**
+   * Importa i finanziamenti dalle loro bacheche di Nuvola, senza limite.
+   *
+   * Legge le bacheche indicate nelle impostazioni (o in --bacheche), anche con
+   * l'importazione spenta: così si prova prima di attivarla.
+   */
+  #[CLI\Command(name: 'gephyra-nuvola:finanziamenti', aliases: ['gephyra-nuvola-finanziamenti'])]
+  #[CLI\Option(name: 'prova', description: 'Mostra i dati trovati nei PDF e cosa si farebbe, senza salvare.')]
+  #[CLI\Option(name: 'bacheche', description: 'Solo queste bacheche, ad esempio 7,9 o 15-22.')]
+  #[CLI\Option(name: 'limite', description: 'Quanti documenti importare al massimo.')]
+  #[CLI\FieldLabels(labels: [
+    'bacheca' => 'Bacheca',
+    'titolo' => 'Titolo',
+    'nid' => 'Nodo',
+    'cup' => 'CUP',
+    'codice' => 'Codice',
+    'importo' => 'Importo',
+    'inizio' => 'Inizio',
+    'tipologia' => 'Tipologia',
+    'documenti' => 'Nuovi/tutti',
+    'esito' => 'Esito',
+  ])]
+  #[CLI\DefaultTableFields(fields: ['bacheca', 'titolo', 'nid', 'cup', 'importo', 'inizio', 'tipologia', 'documenti', 'esito'])]
+  #[CLI\Usage(name: 'drush gephyra-nuvola:finanziamenti --prova', description: 'I dati trovati per ogni bacheca, senza salvare.')]
+  #[CLI\Usage(name: 'drush gephyra-nuvola:finanziamenti --bacheche=7', description: 'Importa solo la bacheca 7.')]
+  public function finanziamenti(array $options = ['prova' => FALSE, 'bacheche' => self::REQ, 'limite' => self::REQ, 'format' => 'table']): RowsOfFields|int {
+    $bacheche = NULL;
+    if ($options['bacheche'] !== NULL) {
+      $bacheche = ImportaFinanziamenti::numeriBacheche((string) $options['bacheche']);
+      if (!$bacheche) {
+        $this->logger()->error('--bacheche vuole numeri separati da virgole o intervalli come 15-22.');
+        return self::EXIT_FAILURE;
+      }
+    }
+    try {
+      $righe = $this->importaFinanziamenti->importaFinanziamenti((bool) $options['prova'], $options['limite'] !== NULL ? max(1, (int) $options['limite']) : NULL, $bacheche);
+    }
+    catch (GephyraException $e) {
+      $this->logger()->error($e->getMessage());
+      return self::EXIT_FAILURE;
+    }
+    if (!$righe) {
+      $this->logger()->notice('Nessuna bacheca dei finanziamenti indicata nelle impostazioni.');
+    }
+    return new RowsOfFields($righe);
+  }
+
+  /**
+   * Importa come notizie i documenti nuovi della bacheca sindacale.
+   *
+   * Funziona anche con l'importazione spenta: così si prova prima di
+   * attivarla.
+   */
+  #[CLI\Command(name: 'gephyra-nuvola:sindacale', aliases: ['gephyra-nuvola-sindacale'])]
+  #[CLI\Option(name: 'prova', description: 'Mostra cosa verrebbe importato, senza scaricare allegati né salvare.')]
+  #[CLI\FieldLabels(labels: [
+    'guid' => 'Id',
+    'data' => 'Data',
+    'sezione' => 'Sottosezione',
+    'titolo' => 'Titolo',
+    'allegati' => 'Allegati',
+    'scadenza' => 'Spubblica il',
+    'esito' => 'Esito',
+    'nid' => 'Nodo',
+  ])]
+  #[CLI\DefaultTableFields(fields: ['guid', 'data', 'sezione', 'titolo', 'allegati', 'scadenza', 'esito', 'nid'])]
+  #[CLI\Usage(name: 'drush gephyra-nuvola:sindacale --prova', description: 'Cosa verrebbe importato.')]
+  #[CLI\Usage(name: 'drush gephyra-nuvola:sindacale', description: 'Importa i documenti nuovi della bacheca sindacale.')]
+  public function sindacale(array $options = ['prova' => FALSE, 'format' => 'table']): RowsOfFields|int {
+    try {
+      $righe = $this->importaSindacale->importaSindacale((bool) $options['prova']);
+    }
+    catch (GephyraException $e) {
+      $this->logger()->error($e->getMessage());
+      return self::EXIT_FAILURE;
+    }
+    if (!$righe) {
+      $this->logger()->notice('Nessun documento della bacheca sindacale dalla data di partenza in poi.');
+    }
+    return new RowsOfFields($righe);
   }
 
 }

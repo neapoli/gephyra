@@ -2,9 +2,12 @@ gephyra_nuvola.settings:
   type: config_object
   label: 'Impostazioni di Gephýra - Nuvola'
   mapping:
-    feed_circolari:
-      type: uri
-      label: 'Indirizzo del feed RSS delle circolari pubbliche'
+    codice:
+      type: string
+      label: 'Codice meccanografico della scuola su Nuvola'
+    bacheca_circolari:
+      type: integer
+      label: 'Numero della bacheca delle circolari su Nuvola'
     titolari:
       type: sequence
       label: 'Voci del titolario da trattare come circolari (vuoto: tutte)'
@@ -56,3 +59,63 @@ gephyra_nuvola.settings:
     notizie_autore:
       type: integer
       label: 'Id dell''utente autore delle notizie importate'
+    finanziamenti_attivi:
+      type: boolean
+      label: 'Importa col cron i finanziamenti dalle loro bacheche'
+    finanziamenti_bacheche:
+      type: sequence
+      label: 'Numeri delle bacheche Nuvola dei finanziamenti'
+      sequence:
+        type: integer
+        label: 'Numero della bacheca'
+    finanziamenti_per_giro:
+      type: integer
+      label: 'Documenti dei finanziamenti importati al massimo per ogni cron'
+    finanziamenti_stato:
+      type: label
+      label: 'Nome del termine «stato progetti» dei finanziamenti creati'
+    finanziamenti_tipologia:
+      type: label
+      label: 'Nome del termine «tipologia finanziamenti» se non si ricava dal titolo'
+    finanziamenti_argomento:
+      type: label
+      label: 'Nome del termine «argomenti» dei finanziamenti creati'
+    finanziamenti_persona:
+      type: integer
+      label: 'Nid della persona responsabile dei finanziamenti creati'
+    finanziamenti_testo:
+      type: text
+      label: 'Descrizione dei finanziamenti creati'
+    finanziamenti_autore:
+      type: integer
+      label: 'Id dell''utente autore dei finanziamenti creati'
+    finanziamenti_tipologia_documento:
+      type: label
+      label: 'Nome del termine «tipologia_documenti» dei Documenti senza regola'
+    finanziamenti_struttura:
+      type: integer
+      label: 'Nid della struttura responsabile dei Documenti creati'
+    sindacale_attiva:
+      type: boolean
+      label: 'Importa col cron la bacheca sindacale'
+    sindacale_bacheca:
+      type: integer
+      label: 'Numero della bacheca sindacale su Nuvola'
+    sindacale_dal:
+      type: string
+      label: 'Data (AAAA-MM-GG) da cui importare la bacheca sindacale'
+    sindacale_argomento:
+      type: label
+      label: 'Nome del termine «argomenti» delle notizie sindacali'
+    sindacale_tipologia:
+      type: label
+      label: 'Nome del termine «tipologia notizie» delle notizie sindacali'
+    sindacale_anni:
+      type: integer
+      label: 'Anni dopo i quali spubblicare le notizie sindacali (0 = mai)'
+    sindacale_testo:
+      type: text
+      label: 'Testo delle notizie sindacali'
+    sindacale_autore:
+      type: integer
+      label: 'Id dell''utente autore delle notizie sindacali'

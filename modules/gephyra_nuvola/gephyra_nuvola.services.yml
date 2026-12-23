@@ -8,3 +8,9 @@ services:
   gephyra_nuvola.importa_circolari:
     class: '\Drupal\gephyra_nuvola\ImportaCircolari'
     arguments: ['@gephyra_nuvola.feed_circolari', '@gephyra.client', '@entity_type.manager', '@file.repository', '@file_system', '@keyvalue', '@config.factory', '@logger.channel.gephyra_nuvola']
+  gephyra_nuvola.importa_finanziamenti:
+    class: '\Drupal\gephyra_nuvola\ImportaFinanziamenti'
+    arguments: ['@gephyra_nuvola.feed_circolari', '@gephyra.client', '@entity_type.manager', '@file.repository', '@file_system', '@keyvalue', '@config.factory', '@logger.channel.gephyra_nuvola']
+  gephyra_nuvola.importa_sindacale:
+    class: '\Drupal\gephyra_nuvola\ImportaSindacale'
+    arguments: ['@gephyra_nuvola.feed_circolari', '@gephyra.client', '@entity_type.manager', '@file.repository', '@file_system', '@keyvalue', '@config.factory', '@logger.channel.gephyra_nuvola']

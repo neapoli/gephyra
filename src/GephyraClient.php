@@ -217,15 +217,18 @@ class GephyraClient {
    *   Cosa si sta leggendo, per il registro e il messaggio.
    * @param string|null $id
    *   Id del fornitore; NULL per quello attivo.
+   * @param array $opzioni
+   *   Altre opzioni di Guzzle, ad esempio un barattolo di cookie per le
+   *   pagine che tengono lo stato nella sessione.
    *
    * @return string
    *   Il corpo della risposta.
    *
    * @throws \Drupal\gephyra\Exception\GephyraException
    */
-  public function pubblico(string $url, string $operazione, ?string $id = NULL): string {
+  public function pubblico(string $url, string $operazione, ?string $id = NULL, array $opzioni = []): string {
     $fornitore = $this->fornitore($id);
-    $risposta = $this->invia($fornitore, 'GET', $url, ['timeout' => $this->timeout()], $operazione);
+    $risposta = $this->invia($fornitore, 'GET', $url, $opzioni + ['timeout' => $this->timeout()], $operazione);
     return (string) $risposta->getBody();
   }
 

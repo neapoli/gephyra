@@ -10,9 +10,10 @@ use Drupal\gephyra\GephyraClient;
 /**
  * Il feed RSS delle circolari pubbliche di Nuvola.
  *
- * L'indirizzo è del tipo https://nuvola.madisoft.it/feed/LCIS01200Q/rss/2:
- * codice meccanografico della scuola e numero della bacheca, che cambia da
- * scuola a scuola. Il feed è pubblico e dà per ogni voce solo titolo, link
+ * L'indirizzo è del tipo https://nuvola.madisoft.it/feed/CODICE/rss/2: codice
+ * meccanografico della scuola e numero della bacheca, che cambia da scuola a
+ * scuola. Si costruisce dalle impostazioni: Nuvola è sempre allo stesso
+ * indirizzo e di scuola in scuola cambiano solo questi due dati. Il feed è pubblico e dà per ogni voce solo titolo, link
  * alla pagina del documento, data di pubblicazione, id (guid) e voce del
  * titolario (nel campo description).
  */
@@ -24,6 +25,11 @@ class FeedCircolari {
    * Forma dell'indirizzo del feed: codice della scuola e numero della bacheca.
    */
   const FORMATO = '#^https://nuvola\.madisoft\.it/feed/([A-Za-z0-9]{10})/rss/(\d+)/?$#';
+
+  /**
+   * Forma del codice meccanografico: dieci lettere e cifre (LCIS01200Q).
+   */
+  const CODICE = '/^[A-Z0-9]{10}$/';
 
   /**
    * Costruttore.
@@ -39,10 +45,20 @@ class FeedCircolari {
   ) {}
 
   /**
-   * L'indirizzo del feed dalle impostazioni; stringa vuota se manca.
+   * Il codice meccanografico della scuola; stringa vuota se manca o è errato.
+   */
+  public function codice(): string {
+    $codice = strtoupper(trim((string) $this->configFactory->get('gephyra_nuvola.settings')->get('codice')));
+    return preg_match(self::CODICE, $codice) ? $codice : '';
+  }
+
+  /**
+   * L'indirizzo del feed, da codice e bacheca; stringa vuota se manca uno dei due.
    */
   public function indirizzo(): string {
-    return (string) $this->configFactory->get('gephyra_nuvola.settings')->get('feed_circolari');
+    $bacheca = (int) $this->configFactory->get('gephyra_nuvola.settings')->get('bacheca_circolari');
+    $codice = $this->codice();
+    return $codice !== '' && $bacheca > 0 ? ImportaCircolari::SITO . '/feed/' . $codice . '/rss/' . $bacheca : '';
   }
 
   /**
@@ -79,7 +95,7 @@ class FeedCircolari {
   public function voci(): array {
     $indirizzo = $this->indirizzo();
     if ($indirizzo === '') {
-      throw new GephyraException((string) $this->t("Manca l'indirizzo del feed delle circolari di Nuvola nelle impostazioni."));
+      throw new GephyraException((string) $this->t('Nelle impostazioni di Nuvola mancano il codice della scuola o il numero della bacheca delle circolari.'));
     }
 
     $xml = $this->client->pubblico($indirizzo, (string) $this->t('lettura del feed delle circolari'), 'nuvola');
