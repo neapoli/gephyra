@@ -83,4 +83,19 @@ interface GephyraFornitoreInterface extends PluginInspectionInterface {
    */
   public function prova(GephyraClient $client): string;
 
+  /**
+   * Servizi che si possono controllare uno per volta, nell'ordine del fornitore.
+   *
+   * Servono allo strumento «Controlla un servizio»: per ognuno si vede se
+   * risponde e quali campi restituisce, compilati o vuoti, senza valori
+   * personali.
+   *
+   * @return array<string, array{gruppo: string, descrizione: string, metodo: string, parametro: string|null, campi_codice: string[]}>
+   *   Per percorso del servizio: gruppo (come nella documentazione del
+   *   fornitore), descrizione, metodo HTTP, parametro richiesto (anno,
+   *   dominio, tipo_dato, giorno o NULL) e i campi a codice, di cui si
+   *   mostrano anche i valori distinti con il conteggio.
+   */
+  public function servizi(): array;
+
 }

@@ -111,6 +111,7 @@ I documenti importati si ricordano in `gephyra_nuvola.importate`, come circolari
 
 - Impostazioni: `/admin/config/services/gephyra` (permesso «Amministrare Gephýra», solo per l'amministratore): fornitore, tempo massimo di attesa, pulsante «Prova collegamento».
 - Dal terminale: `drush gephyra:prova [fornitore]`.
+- **Controlla un servizio**, nella stessa pagina: si sceglie un servizio (nell'ordine della documentazione del fornitore) e il parametro che chiede (anno, dominio…), e si vede se risponde (codice HTTP, messaggio d'errore) e cosa restituisce: forma della risposta, numero di record e, per ogni campo, quanti record lo hanno compilato, vuoto o assente. Valori solo per i campi a codice dichiarati dal fornitore (per Argo la mansione del personale). Niente viene salvato. Dal terminale: `drush gephyra:controlla argo` elenca i servizi, `drush gephyra:controlla argo personale/anagrafiche --anno=2026` ne controlla uno (opzioni `--dominio`, `--tipo-dato`, `--giorno`).
 - Dal codice:
 
 ```php

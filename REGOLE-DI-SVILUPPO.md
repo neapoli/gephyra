@@ -5,7 +5,7 @@ registri elettronici e ai gestionali (Argo, Nuvola, Axios…), in qualunque
 progetto Drupal in cui Gephýra sia installato. Il file sta nel repository del
 modulo, quindi viaggia con il modulo.
 
-Ultimo aggiornamento: 23/12/2026.
+Ultimo aggiornamento: 24/12/2026.
 
 ## 1. Regole che valgono sempre
 
@@ -36,6 +36,27 @@ Ultimo aggiornamento: 23/12/2026.
 6. **Un passo alla volta**: prima si spiega cosa si vuole fare e quali scelte
    servono, poi si scrive il codice. A fine passo si elencano i file da
    caricare e i comandi da lanciare (`drush updb`, `drush cr`).
+7. **Un servizio (API) per volta, sul sito della scuola**: prima di costruire
+   qualcosa su un servizio si controlla solo quello, e si annota:
+   - **se è attivo**: codice HTTP, messaggio d'errore se c'è, parametri usati
+     (anno, dominio…);
+   - **cosa restituisce**: forma della risposta (busta `success/data` o lista
+     semplice), numero di record, elenco dei campi e, per ciascuno, quanti
+     record lo hanno compilato e quanti vuoto; per i campi a codice (es.
+     mansione) i valori distinti con il conteggio.
+
+   Mai nomi, codici fiscali, email o altri valori personali: solo campi e
+   conteggi. L'esito va nella tabella del fornitore qui sotto, con la data. Si
+   passa al servizio successivo solo dopo aver deciso cosa farne di quello
+   appena visto (usarlo, scartarlo, chiedere al fornitore). Lo stesso servizio
+   può rispondere diversamente da scuola a scuola: l'esito di una scuola non
+   vale per le altre finché non si riprova.
+
+   Strumento: sezione **Controlla un servizio** in
+   `/admin/config/services/gephyra`, oppure `drush gephyra:controlla
+   <fornitore> [servizio]`. I servizi e i campi a codice li dichiara il
+   fornitore in `servizi()`: un campo si aggiunge ai campi a codice solo dopo
+   averlo visto e solo se non contiene valori personali.
 
 ## 2. Struttura del modulo
 
@@ -72,7 +93,8 @@ Ultimo aggiornamento: 23/12/2026.
 ## 3. Argo Software
 
 - **Swagger**: <https://www.portaleargo.it/argo-api/rest/>
-- **Descrittore OpenAPI**: <https://www.portaleargo.it/argo-api/rest/open-api>
+- **Descrittore OpenAPI**: <https://www.portaleargo.it/argo-api/rest/open-api.yaml>
+  (indirizzo indicato da Argo; risponde anche senza `.yaml`)
   (v2.0.2 al 23/12/2026). Si confronta con questo elenco a ogni ripresa del
   lavoro: se la versione cambia, si guarda cosa è cambiato.
 - **Versione senza token**: `GET https://www.portaleargo.it/argo-api/rest/version`
@@ -83,6 +105,16 @@ Ultimo aggiornamento: 23/12/2026.
   Argo configura i client **solo per `client_secret_basic`**: ID e secret nella
   intestazione Basic, codificati secondo RFC 6749. Con `client_secret_post`
   risponde 401 `invalid_client`, anche se l'openid-configuration lo elenca.
+- **Authorization server**: <https://auth.portaleargo.it/>, configurazione
+  in <https://auth.portaleargo.it/.well-known/openid-configuration>.
+- **Disponibilità dichiarata da Argo** (PDF delle credenziali di una scuola,
+  rilasciato a dicembre 2026, letto il 23/12/2026): «alcune API non sono disponibili per una
+  ristrutturazione interna»: **Presenze** «sviluppo in corso, rilascio nelle
+  prossime settimane», **ArgoWEB** «non ancora sviluppato»; tutte le altre
+  «disponibili e pronte all'uso». Quindi il 500 di `argoweb/utenti` è
+  atteso, e `presenze/anagrafiche` non va considerato finché Argo non lo
+  annuncia. Il PDF delle credenziali di ogni scuola va riletto: l'elenco può
+  cambiare.
 - **Come si ottengono le credenziali**: la scuola chiede ad Argo, via PEC,
   l'autorizzazione all'interoperabilità (API AgID); Argo risponde con client ID
   e secret per quella scuola.
@@ -96,13 +128,54 @@ Ultimo aggiornamento: 23/12/2026.
 | `personale/anagrafiche` | POST `{anno}` | Busta `{success, msg, total, data}`; record con `id, nome, cognome, codFiscale, email, cellulare, codMansione, desMansione`. **id, codFiscale, email e cellulare sempre null**: solo nome, cognome, mansione. Mansioni A (ATA), B/C/D (Docente, differenza non documentata), S (Direttivo). |
 | `didattica/alunniscuola` | POST `{anno}` | Lista semplice, senza busta, di `{nome, cognome, cf}`, tutti valorizzati. **Nessuna classe, sezione, indirizzo o plesso.** |
 | `documentale/mittdest` | GET | Busta standard; rubrica del protocollo: `denominazione, cf, telefono, email, email2, pec, indirizzo`. Per nome e cognome ritrova quasi tutto il personale, con cf: è l'unica via per il codice fiscale del personale (con voci doppie e cf diversi da far confermare). |
-| `cu/anagrafiche` | GET | `desCognome, desNome, codSesso, datNascita, desComuneNascita, codProvNascita`; niente cf. Non è l'elenco del personale in servizio. |
+| `cu/anagrafiche` | GET | 23/12/2026: 500 «Error id» nella terza scuola e anche nella prima, dove a settembre rispondeva: da riprovare. Settembre: `desCognome, desNome, codSesso, datNascita, desComuneNascita, codProvNascita`; niente cf. Non è l'elenco del personale in servizio. |
 | `lte/adozioni` | GET | Risposta vuota (`total: 0`), anche con `?anno=`. |
-| `portalescuola/utenti`, `argoweb/utenti` | POST `{dominio}` | Articoli dei siti ospitati da Argo; con un sito non Argo: 500 (con dominio https) o 404. |
-| `presenze/anagrafiche`, `patrimoniale/anagrafiche` | POST `{anno}` | Non ancora provati. |
-| `bilancio/anagrafiche` | POST `{tipoDato: C\|D}` | Non ancora provato. |
+| `portalescuola/utenti`, `argoweb/utenti` | POST `{dominio}` | Articoli dei siti ospitati da Argo; con un sito non Argo: 500 (con dominio https) o 404.  23/12/2026, seconda scuola (sito Drupal, non Argo), `argoweb/utenti` con il dominio pubblico https: 500, `details` «Error id …» con la stessa radice dell'errore della prima scuola (cambia solo il contatore finale), quindi errore generico del servizio, non legato alla scuola. **Decisione: si tiene** (scelta dell'utente): quando è attivo dovrebbe permettere di importare circolari e articoli che la scuola pubblica su Argo. Per Argo ArgoWEB è «non ancora sviluppato» (PDF delle credenziali): si riprova quando lo annunciano; resta da chiedere quale `dominio` va passato. |
+| `presenze/anagrafiche` | POST `{anno}` | Per Argo «sviluppo in corso» (PDF delle credenziali). 23/12/2026, terza scuola: 200 ma risposta vuota, 0 record. Si riprova quando Argo lo annuncia. |
+| `patrimoniale/anagrafiche` | POST `{anno}` | Non ancora provato. |
+| `bilancio/anagrafiche` | POST `{tipoDato: C\|D}` | 23/12/2026: 503 con corpo vuoto, sia C sia D, nella terza scuola e nella prima: da riprovare (vedi sotto, 500 e 503). |
 | `mad/domande` | POST `{giorno}` | Non ancora provato. |
-| `avcp/gare` | GET | Non ancora provato. |
+| `avcp/gare` | GET | 23/12/2026. Prima scuola: 200, busta `{success, msg, total, data}`, 173 gare; record con `codFiscScuola, denomScuola, sceltaContraente, scuolaEstinta` (sempre null) e oggetto `gara` (`annoPub, annoRif, cig, codCli, datInizioLavori, datFineLavori, flgValida, id, idpubblicazione, idtipolcontraen, impAggiudicaz, impLiquidati, oggetto`), tutti compilati. Seconda scuola: 500 con lo stesso «Error id» generico di `argoweb/utenti`: il servizio c'è, quindi l'errore dipende dalla scuola (servizio non abilitato o dati non gestiti in Argo). Terza scuola (23/12/2026, credenziali appena rilasciate): 200, stessa struttura, 213 gare, tutti i campi compilati salvo `gara.datFineLavori` vuoto in 6 (probabilmente lavori non conclusi) e `scuolaEstinta` sempre null. La struttura è la stessa da scuola a scuola. Dati pubblici (L. 190/2012, art. 1 c. 32): utili per Amministrazione trasparente. |
+
+Il 23/12/2026, con le credenziali della scuola usata nelle prove di
+settembre, il token si ottiene ma `personale/anagrafiche` e `lte/adozioni`
+rispondono 503 (corpo vuoto) e `argoweb/utenti` 500 come a settembre: da
+riprovare. Le prove si fanno ora sul sito di una seconda scuola, un servizio
+per volta, partendo da «Argo Web Api».
+
+**Giro completo del 23/12/2026, terza scuola (credenziali di dicembre):**
+dati solo da `avcp/gare`; `presenze/anagrafiche` (anno 2026) risponde 200
+ma vuoto, 0 record, in 34 ms: coerente con «in sviluppo»; 503
+`bilancio`, `didattica/alunniscuola`, `documentale/mittdest`,
+`lte/adozioni`, `mad/domande`, `personale/anagrafiche`; 500 `cu/anagrafiche`,
+`patrimoniale/anagrafiche`, `portalescuola/utenti`, `argoweb/utenti`. Da rifare dopo le
+feste: se gli stessi servizi danno ancora errore, si scrive ad Argo con
+servizio, data e ora, codice e «Error id».
+
+**Giro del 24/12/2026, ore 13:38, prima scuola (credenziali di settembre):**
+token e `/version` (2.0.2) ok; stesso quadro del 23/12. Dati solo da
+`avcp/gare` (173 gare, come a settembre); `presenze/anagrafiche` 200 vuoto,
+0 record; 503 in 60-170 ms `personale/anagrafiche`, `didattica/alunniscuola`,
+`documentale/mittdest`, `lte/adozioni`, `bilancio/anagrafiche` (C e D),
+`mad/domande`; 500 con «Error id 10814bc0-de87-4f28-9553-0559c7c30577-<n>»
+`cu/anagrafiche`, `patrimoniale/anagrafiche`, `argoweb/utenti`,
+`portalescuola/utenti`. Servizi che a settembre davano dati
+(`personale/anagrafiche`, `didattica/alunniscuola`, `documentale/mittdest`,
+`cu/anagrafiche`) non rispondono da due giorni di fila, in due scuole.
+
+**Errori di Argo, come leggerli** (23/12/2026):
+- **500** con `details` «Error id …» e `stack` vuoto: errore dell'applicazione
+  di Argo. La radice dell'id è la stessa per tutti i servizi e tutte le
+  scuole (cambia il contatore finale), quindi non dice niente da sola: va
+  confrontato con un'altra scuola. Visto su `argoweb/utenti` (tutte), su
+  `avcp/gare` (solo la seconda scuola: lì dipende dalla scuola) e su
+  `cu/anagrafiche` (anche dove a settembre funzionava): anche il 500 può
+  essere un problema passeggero di Argo, quindi si riprova un altro giorno.
+- **503** con corpo vuoto, in poche decine di millisecondi: risponde il
+  server davanti alle API, il servizio dietro non è raggiungibile. Visto su
+  `personale/anagrafiche` (che a settembre funzionava), `lte/adozioni`,
+  `bilancio/anagrafiche`, in più scuole lo stesso giorno: indisponibilità di
+  Argo, non della scuola. Si riprova un altro giorno prima di concludere.
 
 **Cosa manca in Argo**: circolari e bacheca di DidUP o Gecodoc, classi degli
 alunni, docenti per classe, codice fiscale ed email del personale. Domande
@@ -150,8 +223,11 @@ sul sito di una scuola). Poi una sezione qui, come per Argo.
 1. Leggere questo file e il README.
 2. Controllare il descrittore OpenAPI di Argo (versione) e le risposte di Argo
    alle domande aperte.
-3. Chiedere quale scuola e quale obiettivo: ogni scuola ha le sue credenziali
+3. Prova di collegamento sul sito della scuola (pulsante **Prova
+   collegamento**: chiede sempre un token nuovo, quindi verifica davvero le
+   credenziali), poi i servizi uno per volta (regola 7).
+4. Chiedere quale scuola e quale obiettivo: ogni scuola ha le sue credenziali
    e il suo modo di usare il registro.
-4. Aggiornare questo file a ogni scoperta (servizio provato, campo vuoto o
+5. Aggiornare questo file a ogni scoperta (servizio provato, campo vuoto o
    pieno, risposta del fornitore), senza dati personali né nomi di scuole
    legati a credenziali.

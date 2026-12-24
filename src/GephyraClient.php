@@ -12,6 +12,7 @@ use GuzzleHttp\ClientInterface;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Exception\RequestException;
+use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -169,6 +170,30 @@ class GephyraClient {
    * @throws \Drupal\gephyra\Exception\GephyraException
    */
   public function richiesta(string $metodo, string $percorso, array $dati = [], ?string $id = NULL): mixed {
+    $corpo = (string) $this->risposta($metodo, $percorso, $dati, $id)->getBody();
+    $json = json_decode($corpo, TRUE);
+    return json_last_error() === JSON_ERROR_NONE ? $json : $corpo;
+  }
+
+  /**
+   * Chiama un servizio del fornitore e restituisce la risposta HTTP.
+   *
+   * Come richiesta(), ma lascia il codice e il corpo così come arrivano.
+   *
+   * @param string $metodo
+   *   'GET' o 'POST'.
+   * @param string $percorso
+   *   Percorso del servizio, relativo all'indirizzo di base del fornitore.
+   * @param array $dati
+   *   Per GET i parametri dell'indirizzo, per POST il corpo JSON.
+   * @param string|null $id
+   *   Id del fornitore; NULL per quello attivo.
+   *
+   * @throws \Drupal\gephyra\Exception\GephyraException
+   *   Se il servizio risponde con un errore: il codice HTTP è il codice
+   *   dell'eccezione.
+   */
+  public function risposta(string $metodo, string $percorso, array $dati = [], ?string $id = NULL): ResponseInterface {
     $fornitore = $this->fornitore($id);
     $url = $fornitore->baseUrl() . '/' . ltrim($percorso, '/');
     $metodo = strtoupper($metodo);
@@ -199,10 +224,7 @@ class GephyraClient {
         break;
       }
     }
-
-    $corpo = (string) $risposta->getBody();
-    $json = json_decode($corpo, TRUE);
-    return json_last_error() === JSON_ERROR_NONE ? $json : $corpo;
+    return $risposta;
   }
 
   /**

@@ -69,4 +69,11 @@ abstract class GephyraFornitoreBase extends PluginBase implements GephyraFornito
       : (string) $this->t('Token ottenuto.');
   }
 
+  /**
+   * {@inheritdoc}
+   */
+  public function servizi(): array {
+    return [];
+  }
+
 }
